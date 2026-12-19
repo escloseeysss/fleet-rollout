@@ -1,0 +1,20 @@
+---
+- name: Restart the systemd unit
+  ansible.builtin.systemd_service:
+    name: "{{ release_unit }}"
+    state: restarted
+  when: not release_test_mode
+
+- name: Signal the loopback supervisor during the drill
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ release_port }}/restart"
+    method: POST
+    status_code: 204
+    use_proxy: false
+    follow_redirects: none
+    use_netrc: false
+    timeout: 3
+  when: release_test_mode
+
+- name: Check readiness after restart
+  ansible.builtin.include_tasks: ready.yml

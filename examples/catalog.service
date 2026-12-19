@@ -1,0 +1,25 @@
+[Unit]
+Description=Catalog HTTP API
+After=network.target
+
+[Service]
+Type=simple
+User=catalog
+Group=catalog
+WorkingDirectory=/srv/catalog
+ExecStart=/srv/catalog/current
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=30
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

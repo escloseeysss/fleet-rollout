@@ -1,0 +1,12 @@
+---
+fleet:
+  vars:
+    ansible_become: true
+    release_root: /srv/catalog
+    release_unit: catalog.service
+    release_port: 8080
+  hosts:
+    canary.example.invalid:
+    app01.example.invalid:
+    app02.example.invalid:
+    app03.example.invalid:

@@ -1,0 +1,10 @@
+---
+- name: Roll out an HTTP service one batch at a time
+  hosts: fleet
+  gather_facts: false
+  order: inventory
+  strategy: linear
+  serial: [1, 2]
+  any_errors_fatal: true
+  roles:
+    - release

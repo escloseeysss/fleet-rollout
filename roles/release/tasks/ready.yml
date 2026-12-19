@@ -1,0 +1,16 @@
+---
+- name: Wait for the expected version to serve traffic
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ release_port }}/ready"
+    use_proxy: false
+    use_netrc: false
+    follow_redirects: none
+    timeout: 3
+    return_content: true
+  register: _probe
+  retries: "{{ release_retries }}"
+  delay: "{{ release_delay }}"
+  until: >-
+    _probe.status == 200 and
+    _probe.json.ready | default(false) is true and
+    _probe.json.version | default('') == expected_id

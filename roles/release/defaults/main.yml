@@ -1,0 +1,4 @@
+---
+release_retries: 10
+release_delay: 2
+release_test_mode: false

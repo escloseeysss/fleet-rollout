@@ -1,0 +1,63 @@
+---
+- name: Inspect the previous executable link
+  ansible.builtin.stat:
+    path: "{{ release_root }}/current"
+    follow: false
+  register: _link
+
+- name: Require a managed rollback target
+  ansible.builtin.assert:
+    that:
+      - _link.stat.islnk | default(false)
+      - _link.stat.lnk_target | dirname == release_root ~ '/releases'
+      - _link.stat.lnk_target | basename is match('^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$')
+    quiet: true
+
+- name: Remember the previous absolute target
+  ansible.builtin.set_fact:
+    _previous: "{{ _link.stat.lnk_target }}"
+
+- name: Check that the prior executable still exists
+  ansible.builtin.stat:
+    path: "{{ _previous }}"
+    follow: false
+  register: _prior
+  failed_when: not (_prior.stat.isreg | default(false) and _prior.stat.executable | default(false))
+
+- name: Verify the running service before making changes
+  ansible.builtin.include_tasks: ready.yml
+  vars:
+    expected_id: "{{ _previous | basename }}"
+
+- name: Stage the binary without overwriting an existing version
+  ansible.builtin.copy:
+    src: "{{ release_file }}"
+    dest: "{{ _target }}"
+    mode: "0555"
+    force: false
+    follow: false
+
+- name: Check the target against the trusted digest
+  ansible.builtin.stat:
+    path: "{{ _target }}"
+    checksum_algorithm: sha256
+    follow: false
+  register: _binary
+  failed_when: >-
+    not (_binary.stat.isreg | default(false))
+    or _binary.stat.mode != '0555'
+    or _binary.stat.checksum != release_sha256
+
+- name: Atomically replace the active executable link
+  ansible.builtin.file:
+    path: "{{ release_root }}/current"
+    src: "{{ _target }}"
+    state: link
+    follow: false
+  register: _switch
+
+- name: Restart and verify the candidate
+  ansible.builtin.include_tasks: restart.yml
+  vars:
+    expected_id: "{{ release_id }}"
+  when: _switch is changed

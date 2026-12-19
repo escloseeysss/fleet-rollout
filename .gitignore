@@ -1,0 +1,7 @@
+.venv/
+.ansible/
+__pycache__/
+*.retry
+inventory/local*
+artifacts/
+.DS_Store

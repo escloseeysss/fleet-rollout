@@ -1,0 +1,84 @@
+---
+- name: Validate release coordinates and execution mode
+  ansible.builtin.assert:
+    that:
+      - not ansible_check_mode
+      - ansible_play_hosts | length == ansible_play_hosts_all | length
+      - release_id is string and release_id is match('^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$')
+      - release_sha256 is match('^[0-9a-f]{64}$')
+      - release_file is match('^/')
+      - release_root is match('^(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$')
+      - release_port | int >= 1 and release_port | int <= 65535
+      - release_unit is match('^[a-zA-Z0-9_-]+[.]service$')
+      - release_test_mode is boolean
+      - release_test_mode == (ansible_connection | default('ssh') == 'local')
+    quiet: true
+
+- name: Validate the controller artifact before transferring it
+  ansible.builtin.stat:
+    path: "{{ release_file }}"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: _artifact
+  failed_when: not _artifact.stat.isreg | default(false) or _artifact.stat.checksum != release_sha256
+
+- name: Initialize host outcome
+  ansible.builtin.set_fact:
+    _failed: false
+    _members: "{{ ansible_play_batch | list }}"
+    _target: "{{ release_root }}/releases/{{ release_id }}"
+
+- name: Run a batch transaction
+  block:
+    - name: Attempt the deployment on each host
+      # Let peers reach the same rollback barrier before failing the play.
+      any_errors_fatal: false
+      block:
+        - name: Acquire the host lock without breaking an existing lease
+          ansible.builtin.command:
+            argv: [mkdir, "{{ release_root }}/.rollout.lock"]
+          register: _lease
+          changed_when: false
+
+        - name: Stage and activate this release
+          ansible.builtin.include_tasks: deploy.yml
+      rescue:
+        - name: Keep the failed host in the batch until rollback
+          ansible.builtin.set_fact:
+            _failed: true
+            _failure_step: "{{ ansible_failed_task.name | default('Peer failure') }}"
+
+    - name: Collect failures across the current batch
+      ansible.builtin.set_fact:
+        _abort: >-
+          {{ _members | length != ansible_play_batch | length
+             or true in (_members | map('extract', hostvars, '_failed') | list) }}
+
+    - name: Revert every activated member of a failed batch
+      when:
+        - _abort
+        - _switch is defined and _switch is changed
+      block:
+        - name: Restore the previous executable link
+          ansible.builtin.file:
+            path: "{{ release_root }}/current"
+            src: "{{ _previous }}"
+            state: link
+            follow: false
+
+        - name: Restart and verify the previous service
+          ansible.builtin.include_tasks: restart.yml
+          vars:
+            expected_id: "{{ _previous | basename }}"
+  always:
+    - name: Release only a lock this play acquired
+      ansible.builtin.command:
+        argv: [rmdir, "{{ release_root }}/.rollout.lock"]
+      when: _lease.rc | default(1) == 0
+      changed_when: false
+
+- name: Stop before the next batch
+  ansible.builtin.fail:
+    msg: "Batch aborted. {{ _failure_step | default('Another member failed') }}. Check the rollback results."
+  when: _abort
